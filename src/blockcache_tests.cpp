@@ -1,4 +1,4 @@
-// Copyright (C) 2023-2024 The Xaya developers
+// Copyright (C) 2023-2026 The Xaya developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -178,6 +178,43 @@ TEST_F (BlockCacheChainTests, OnlyCachesAfterMinDepth)
       EXPECT_EQ (chain.GetBlockRange (tip - 2, 2), GetStoredRange (tip - 2, 2));
       EXPECT_EQ (base.GetBlockRangeCalls (), 4 + 2 * i);
     }
+}
+
+TEST_F (BlockCacheChainTests, RemembersHeightOfLastBlockInRange)
+{
+  /* These ranges go through the cache (one is retrieved from the base
+     chain and stored, the other read back).  The height of their last
+     blocks, from which a GSP would continue to sync, is known afterwards
+     without asking the base chain.  */
+  EXPECT_EQ (chain.GetBlockRange (10, 5), GetStoredRange (10, 5));
+  EXPECT_EQ (chain.GetBlockRange (11, 2), GetStoredRange (11, 2));
+
+  base.SetShouldThrow (true);
+  EXPECT_EQ (chain.GetMainchainHeight (blocks[14].hash), 14);
+  EXPECT_EQ (chain.GetMainchainHeight (blocks[12].hash), 12);
+  EXPECT_EQ (chain.GetMainchainHeight (blocks[14].hash), 14);
+
+  /* Other blocks are still looked up on the base chain.  */
+  EXPECT_THROW (chain.GetMainchainHeight (blocks[11].hash), std::runtime_error);
+  base.SetShouldThrow (false);
+  EXPECT_EQ (chain.GetMainchainHeight (blocks[11].hash), 11);
+  EXPECT_EQ (chain.GetMainchainHeight ("unknown"), -1);
+}
+
+TEST_F (BlockCacheChainTests, OnlyRemembersHeightsAfterMinDepth)
+{
+  /* With the minimum depth of two, the block two behind the tip is the last
+     one that goes through the cache, and its height is remembered.  The
+     block after it may still be reorged, so the base chain is asked.  */
+  const uint64_t tip = chain.GetTipHeight ();
+  EXPECT_EQ (chain.GetBlockRange (tip - 2, 1), GetStoredRange (tip - 2, 1));
+  EXPECT_EQ (chain.GetBlockRange (tip - 1, 1), GetStoredRange (tip - 1, 1));
+
+  base.SetTip (base.NewBlock (blocks[tip - 2].hash));
+  EXPECT_EQ (chain.GetMainchainHeight (blocks[tip - 1].hash), -1);
+
+  base.SetShouldThrow (true);
+  EXPECT_EQ (chain.GetMainchainHeight (blocks[tip - 2].hash), tip - 2);
 }
 
 /* ************************************************************************** */

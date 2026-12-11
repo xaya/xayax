@@ -1,4 +1,4 @@
-// Copyright (C) 2023 The Xaya developers
+// Copyright (C) 2023-2026 The Xaya developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -9,7 +9,35 @@
 namespace xayax
 {
 
+namespace
+{
+
+/**
+ * Maximum number of blocks for which BlockCacheChain remembers the height.
+ * One entry is added per range that goes through the cache, and a syncing
+ * GSP only needs the one of the range it received last, so this leaves
+ * ample room for requests of several GSPs.  When the limit is reached, all
+ * entries are dropped; a block that is then missing is looked up on the
+ * base chain as usual.
+ */
+constexpr size_t MAX_KNOWN_HEIGHTS = 1'024;
+
+} // anonymous namespace
+
 /* ************************************************************************** */
+
+void
+BlockCacheChain::RememberLastBlock (const std::vector<BlockData>& blocks)
+{
+  if (blocks.empty ())
+    return;
+  const auto& last = blocks.back ();
+
+  std::lock_guard<std::mutex> lock(mutKnown);
+  if (knownHeights.size () >= MAX_KNOWN_HEIGHTS)
+    knownHeights.clear ();
+  knownHeights.emplace (last.hash, last.height);
+}
 
 void
 BlockCacheChain::SetCallbacks (Callbacks* c)
@@ -59,12 +87,14 @@ BlockCacheChain::GetBlockRange (const uint64_t start, const uint64_t count)
   if (res.size () == count)
     {
       VLOG (1) << "All blocks for range " << start << "+" << count << " cached";
+      RememberLastBlock (res);
       return res;
     }
 
   /* Otherwise, query the base chain, and save in the cache.  */
   res = base.GetBlockRange (start, count);
   store.Store (res);
+  RememberLastBlock (res);
   VLOG (1) << "Stored range " << start << "+" << count << " in the cache";
 
   return res;
@@ -73,6 +103,13 @@ BlockCacheChain::GetBlockRange (const uint64_t start, const uint64_t count)
 int64_t
 BlockCacheChain::GetMainchainHeight (const std::string& hash)
 {
+  {
+    std::lock_guard<std::mutex> lock(mutKnown);
+    const auto mit = knownHeights.find (hash);
+    if (mit != knownHeights.end ())
+      return mit->second;
+  }
+
   return base.GetMainchainHeight (hash);
 }
 
