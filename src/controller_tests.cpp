@@ -148,6 +148,12 @@ protected:
   std::vector<Json::Value> AwaitPending (size_t num);
 
   /**
+   * Expects num block-attach notifications to be received for the
+   * given game, and returns them.
+   */
+  std::vector<Json::Value> AwaitAttach (const std::string& gameId, size_t num);
+
+  /**
    * Builds up a move-data instance from the given data.  The actual
    * move data is built with our GAME_ID and the given JSON value.
    */
@@ -263,9 +269,7 @@ ControllerTests::ExpectZmq (const std::vector<BlockData>& detach,
       ASSERT_EQ (actual[i]["reqtoken"].asString (), reqtoken);
     }
 
-  actual
-      = controller->sub->AwaitMessages ("game-block-attach json " + GAME_ID,
-                                        attach.size ());
+  actual = AwaitAttach (GAME_ID, attach.size ());
   CHECK_EQ (actual.size (), attach.size ());
   for (unsigned i = 0; i < actual.size (); ++i)
     {
@@ -279,9 +283,7 @@ ControllerTests::WaitForZmqTip (const BlockData& tip)
 {
   while (true)
     {
-      const auto attaches
-          = controller->sub->AwaitMessages ("game-block-attach json " + GAME_ID,
-                                            1);
+      const auto attaches = AwaitAttach (GAME_ID, 1);
       CHECK_EQ (attaches.size (), 1);
       const auto& msg = attaches.front ();
       ASSERT_EQ (msg["reqtoken"].asString (), "");
@@ -297,6 +299,13 @@ std::vector<Json::Value>
 ControllerTests::AwaitPending (const size_t num)
 {
   const std::string topic = "game-pending-move json " + GAME_ID;
+  return controller->sub->AwaitMessages (topic, num);
+}
+
+std::vector<Json::Value>
+ControllerTests::AwaitAttach (const std::string& gameId, const size_t num)
+{
+  const std::string topic = "game-block-attach json " + gameId;
   return controller->sub->AwaitMessages (topic, num);
 }
 
@@ -677,6 +686,30 @@ TEST_F (ControllerSendUpdatesTests, AttachOnly)
     "detach": 0
   })"));
   ExpectZmq ({}, {b, c}, upd["reqtoken"].asString ());
+}
+
+TEST_F (ControllerSendUpdatesTests, OnlyRequestingGame)
+{
+  /* The updates requested for one game are not sent to another game that
+     is tracked as well.  The ZMQ subscriber verifies on destruction that
+     there are no other messages than the ones we expect.  */
+  const std::string other = "other";
+  rpc.trackedgames ("add", other);
+
+  auto upd = rpc.game_sendupdates2 (a.hash, GAME_ID);
+  EXPECT_EQ (upd["toblock"], c.hash);
+  ExpectZmq ({a}, {b, c}, upd["reqtoken"].asString ());
+
+  upd = rpc.game_sendupdates3 (c.hash, GAME_ID, genesis.hash);
+  EXPECT_EQ (upd["toblock"], genesis.hash);
+  ExpectZmq ({c, b}, {}, upd["reqtoken"].asString ());
+
+  /* A new tip is still sent to all tracked games.  */
+  const auto d = base.SetTip (base.NewBlock ());
+  ExpectZmq ({}, {d});
+  const auto msg = AwaitAttach (other, 1);
+  ASSERT_EQ (msg.size (), 1);
+  EXPECT_EQ (msg[0]["block"]["hash"], d.hash);
 }
 
 TEST_F (ControllerSendUpdatesTests, DetachOnly)

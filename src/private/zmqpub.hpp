@@ -11,6 +11,7 @@
 #include <zmq.hpp>
 
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -76,12 +77,14 @@ private:
   void SendMessage (const std::string& cmd, const Json::Value& data);
 
   /**
-   * Sends notifications for all tracked games for the given block, which is
-   * either being detached or attached (and the "cmdPrefix" must be set
-   * accordingly).
+   * Sends notifications for the given block, which is either being detached
+   * or attached (and the "cmdPrefix" must be set accordingly).  They are sent
+   * for all tracked games if gameId is not set, and otherwise only for the
+   * game specified (if it is tracked).
    */
   void SendBlock (const std::string& cmdPrefix, const BlockData& blk,
-                  const std::string& reqtoken);
+                  const std::string& reqtoken,
+                  const std::optional<std::string>& gameId);
 
 public:
 
@@ -116,17 +119,20 @@ public:
   void UntrackGame (const std::string& g, const std::string& token);
 
   /**
-   * Pushes notifications for all tracked games and the given block
-   * being attached.  If reqtoken is not empty, it will explicitly be set
-   * in the notifications.
+   * Pushes notifications for the given block being attached.  If reqtoken
+   * is not empty, it will explicitly be set in the notifications.  If gameId
+   * is set, then only that game is notified (if it is tracked) instead
+   * of all tracked games.
    */
-  void SendBlockAttach (const BlockData& blk, const std::string& reqtoken);
+  void SendBlockAttach (const BlockData& blk, const std::string& reqtoken,
+                        const std::optional<std::string>& gameId);
 
   /**
-   * Pushes notifications for all tracked games and the given block
-   * being detached.
+   * Pushes notifications for the given block being detached.  The arguments
+   * reqtoken and gameId work as for SendBlockAttach.
    */
-  void SendBlockDetach (const BlockData& blk, const std::string& reqtoken);
+  void SendBlockDetach (const BlockData& blk, const std::string& reqtoken,
+                        const std::optional<std::string>& gameId);
 
   /**
    * Pushes notifications for all tracked games for one or more moves

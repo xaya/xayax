@@ -118,11 +118,11 @@ TEST_F (ZmqPubTests, BaseBlockData)
   blk.metadata = ParseJson (R"({"x": 42})");
 
   pub.TrackGame ("game");
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
 
   blk.rngseed = "00";
   blk.metadata = Json::Value ();
-  pub.SendBlockDetach (blk, "");
+  pub.SendBlockDetach (blk, "", std::nullopt);
 
   EXPECT_THAT (sub.AwaitMessages (Attach ("game"), 1), ElementsAre (
     ParseJson (R"(
@@ -163,8 +163,8 @@ TEST_F (ZmqPubTests, ReqToken)
   BlockData blk;
 
   pub.TrackGame ("game");
-  pub.SendBlockAttach (blk, "");
-  pub.SendBlockAttach (blk, "token");
+  pub.SendBlockAttach (blk, "", std::nullopt);
+  pub.SendBlockAttach (blk, "token", std::nullopt);
 
   EXPECT_THAT (WithoutBlock (sub.AwaitMessages (Attach ("game"), 2)),
                ElementsAre (
@@ -216,7 +216,7 @@ TEST_F (ZmqPubTests, MovesAndAdmin)
   )"));
 
   pub.TrackGame ("game");
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
 
   EXPECT_THAT (WithoutBlock (sub.AwaitMessages (Attach ("game"), 1)),
                ElementsAre (
@@ -295,7 +295,7 @@ TEST_F (ZmqPubTests, MoveMetadata)
   blk.moves.push_back (mv);
 
   pub.TrackGame ("game");
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
 
   EXPECT_THAT (WithoutBlock (sub.AwaitMessages (Attach ("game"), 1)),
                ElementsAre (
@@ -372,7 +372,7 @@ TEST_F (ZmqPubTests, InvalidMoveStrings)
   )"));
 
   pub.TrackGame ("game");
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
 
   EXPECT_THAT (WithoutBlock (sub.AwaitMessages (Attach ("game"), 1)),
                ElementsAre (
@@ -413,7 +413,7 @@ TEST_F (ZmqPubTests, TrackedGames)
   BlockData blk;
   blk.moves = {mv};
 
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
   /* No games are tracked so far.  */
 
   pub.TrackGame ("foo");
@@ -421,17 +421,17 @@ TEST_F (ZmqPubTests, TrackedGames)
      leaving again.  This should leave foo still tracked.  */
   pub.TrackGame ("foo");
   pub.UntrackGame ("foo");
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
 
   pub.TrackGame ("bar");
   blk.moves = {mv, cmdFoo, cmdBar};
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
 
   pub.UntrackGame ("foo");
   /* An extra untrack is harmless (and does not do anything).  */
   pub.UntrackGame ("foo");
   blk.moves = {cmdFoo, cmdBar};
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
 
   EXPECT_THAT (WithoutBlock (sub.AwaitMessages (Attach ("foo"), 2)),
                ElementsAre (
@@ -511,6 +511,38 @@ TEST_F (ZmqPubTests, TrackedGames)
   ));
 }
 
+TEST_F (ZmqPubTests, OnlySpecifiedGame)
+{
+  const std::string foo = "foo";
+  const std::string bar = "bar";
+
+  BlockData blk;
+  blk.moves = {Move ("p", "domob", "move", R"({"g": {"foo": 1, "bar": 2}})")};
+
+  /* A game that is not tracked gets nothing, even if asked for.  */
+  pub.TrackGame (foo);
+  pub.SendBlockAttach (blk, "token", bar);
+
+  /* Otherwise, just the game specified is notified.  The subscriber
+     verifies that no other messages are received.  */
+  pub.TrackGame (bar);
+  pub.SendBlockAttach (blk, "token", foo);
+  pub.SendBlockDetach (blk, "token", bar);
+
+  auto expected = ParseJson (R"(
+    {
+      "reqtoken": "token",
+      "admin": [],
+      "moves": [{"txid": "move", "name": "domob", "move": 1, "burnt": 0}]
+    }
+  )");
+  EXPECT_THAT (WithoutBlock (sub.AwaitMessages (Attach (foo), 1)),
+               ElementsAre (expected));
+  expected["moves"][0]["move"] = 2;
+  EXPECT_THAT (WithoutBlock (sub.AwaitMessages (Detach (bar), 1)),
+               ElementsAre (expected));
+}
+
 TEST_F (ZmqPubTests, TokenTracking)
 {
   BlockData blk;
@@ -525,7 +557,7 @@ TEST_F (ZmqPubTests, TokenTracking)
   )");
 
   /* No games are tracked so far.  */
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
   pub.SendPendingMoves ({mv});
 
   pub.TrackGame ("token-game", "token1");
@@ -543,34 +575,34 @@ TEST_F (ZmqPubTests, TokenTracking)
     )")
   ));
 
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
   EXPECT_EQ (sub.AwaitMessages (Attach ("token-game"), 1).size (), 1);
 
   /* Adding the same token again is idempotent.  */
   pub.TrackGame ("token-game", "token1");
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
   EXPECT_EQ (sub.AwaitMessages (Attach ("token-game"), 1).size (), 1);
 
   /* The game remains active as long as one token remains registered.  */
   pub.TrackGame ("token-game", "token2");
   pub.UntrackGame ("token-game", "token1");
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
   EXPECT_EQ (sub.AwaitMessages (Attach ("token-game"), 1).size (), 1);
 
   /* Removing an unknown token is idempotent.  */
   pub.UntrackGame ("token-game", "unknown");
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
   EXPECT_EQ (sub.AwaitMessages (Attach ("token-game"), 1).size (), 1);
 
   /* Legacy depth tracking and tokens are independent.  */
   pub.TrackGame ("token-game");
   pub.UntrackGame ("token-game", "token2");
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
   EXPECT_EQ (sub.AwaitMessages (Attach ("token-game"), 1).size (), 1);
 
   /* Removing the last tracking source makes the game inactive.  */
   pub.UntrackGame ("token-game");
-  pub.SendBlockAttach (blk, "");
+  pub.SendBlockAttach (blk, "", std::nullopt);
 }
 
 TEST_F (ZmqPubTests, PendingMoves)
