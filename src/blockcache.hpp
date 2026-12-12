@@ -1,4 +1,4 @@
-// Copyright (C) 2023 The Xaya developers
+// Copyright (C) 2023-2026 The Xaya developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -9,6 +9,8 @@
 
 #include <map>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 
 namespace xayax
 {
@@ -24,7 +26,9 @@ namespace xayax
  * This class is implemented to ensure that no extra calls are made to
  * the underlying blockchain client compared to using the underlying
  * BaseChain directly, but that it avoids expensive GetBlockRange calls
- * where it already retrieved those blocks previously.
+ * where it already retrieved those blocks previously.  It also avoids
+ * the GetMainchainHeight call for the last block of a range that went
+ * through the cache, which is what a syncing GSP continues from.
  */
 class BlockCacheChain : public BaseChain
 {
@@ -55,6 +59,24 @@ private:
    * behind to be cached.
    */
   uint64_t lastTipHeight = 0;
+
+  /** Lock for knownHeights.  */
+  std::mutex mutKnown;
+
+  /**
+   * Heights of the last block of ranges that were returned from
+   * GetBlockRange through the cache, keyed by block hash.  These blocks
+   * are at least minDepth behind the tip and thus assumed to be finalised
+   * (as are all blocks in the cache), so GetMainchainHeight answers for
+   * them from here without asking the base chain again.
+   */
+  std::unordered_map<std::string, uint64_t> knownHeights;
+
+  /**
+   * Records the last block of the given range in knownHeights.  The range
+   * must be one that is handled through the cache.
+   */
+  void RememberLastBlock (const std::vector<BlockData>& blocks);
 
 public:
 
