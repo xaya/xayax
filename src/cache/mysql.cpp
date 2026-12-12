@@ -219,6 +219,10 @@ MySqlBlockStorage::Implementation::Store (const std::vector<BlockData>& blocks)
               (`height`, `data`) VALUES (?, ?)
           )");
 
+          /* Store all blocks in one transaction, as committing each of
+             them on its own takes most of the time otherwise.  */
+          c.Execute ("START TRANSACTION");
+
           for (const auto& b : blocks)
             {
               try
@@ -241,11 +245,15 @@ MySqlBlockStorage::Implementation::Store (const std::vector<BlockData>& blocks)
                      reason.  */
                 }
             }
+
+          c.Execute ("COMMIT");
         });
     }
   catch (const mypp::Error& exc)
     {
       LOG (WARNING) << "Failed to store into block cache: " << exc.what ();
+      /* Make sure that no transaction stays open on the connection.  */
+      connection.reset ();
     }
 }
 
