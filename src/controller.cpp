@@ -23,6 +23,7 @@
 #include <experimental/filesystem>
 
 #include <memory>
+#include <optional>
 #include <sstream>
 
 namespace xayax
@@ -108,6 +109,9 @@ private:
    * was not filled in and is instead retrieved, then those blocks will be
    * returned in queriedAttach.
    *
+   * The notifications are sent for all tracked games if gameId is not set,
+   * and only for the given game (if it is tracked) otherwise.
+   *
    * If there is an error, such as an unknown "from" block requested, then
    * the method returns false.
    *
@@ -117,6 +121,7 @@ private:
                       const std::string& to,
                       const std::vector<BlockData>& attaches, unsigned num,
                       const std::string& reqtoken,
+                      const std::optional<std::string>& gameId,
                       std::vector<BlockData>& detach,
                       std::vector<BlockData>& queriedAttach);
 
@@ -447,10 +452,6 @@ Controller::RpcServer::game_sendupdates3 (const std::string& from,
                                           const std::string& gameId,
                                           const std::string& to)
 {
-  /* TODO: Actually use the gameId to filter notifications sent.  For now,
-     we just trigger "default" ones.  This works as GSPs track their games
-     anyway, but it may send too many notifications.  */
-
   std::ostringstream reqtoken;
   {
     std::lock_guard<std::mutex> lock(mut);
@@ -464,7 +465,7 @@ Controller::RpcServer::game_sendupdates3 (const std::string& from,
     {
       std::lock_guard<std::mutex> lock(run.mutChain);
       ok = run.PushZmqBlocks (
-              from, to, {}, FLAGS_xayax_block_range, reqtoken.str (),
+              from, to, {}, FLAGS_xayax_block_range, reqtoken.str (), gameId,
               detaches, attaches);
     }
   catch (const std::exception& exc)
@@ -640,7 +641,8 @@ Controller::RunData::TipUpdatedFrom (const std::string& oldTip,
   std::vector<BlockData> detach, queriedAttach;
   try
     {
-      PushZmqBlocks (oldTip, "", attaches, 0, "", detach, queriedAttach);
+      PushZmqBlocks (oldTip, "", attaches, 0, "", std::nullopt,
+                     detach, queriedAttach);
     }
   catch (const std::exception& exc)
     {
@@ -684,6 +686,7 @@ Controller::RunData::PushZmqBlocks (const std::string& from,
                                     const std::vector<BlockData>& attaches,
                                     unsigned num,
                                     const std::string& reqtoken,
+                                    const std::optional<std::string>& gameId,
                                     std::vector<BlockData>& detach,
                                     std::vector<BlockData>& queriedAttach)
 {
@@ -700,7 +703,7 @@ Controller::RunData::PushZmqBlocks (const std::string& from,
       LOG_IF (WARNING, attaches.empty ())
           << "Requested ZMQ blocks without explicit from and no attaches";
       for (const auto& blk : attaches)
-        zmq.SendBlockAttach (blk, reqtoken);
+        zmq.SendBlockAttach (blk, reqtoken, gameId);
       return true;
     }
 
@@ -742,7 +745,7 @@ Controller::RunData::PushZmqBlocks (const std::string& from,
         }
     }
   for (const auto& blk : detach)
-    zmq.SendBlockDetach (blk, reqtoken);
+    zmq.SendBlockDetach (blk, reqtoken, gameId);
 
   /* Find the height starting from which we need to send attach blocks from
      the main chain.  forkPoint will be the main-chain block to which we
@@ -814,7 +817,7 @@ Controller::RunData::PushZmqBlocks (const std::string& from,
           for (auto it = toDetach.rbegin (); it != toDetach.rend (); ++it)
             {
               detach.push_back (*it);
-              zmq.SendBlockDetach (*it, reqtoken);
+              zmq.SendBlockDetach (*it, reqtoken, gameId);
             }
           return true;
         }
@@ -846,7 +849,7 @@ Controller::RunData::PushZmqBlocks (const std::string& from,
               CHECK_EQ (blk.parent, forkPoint);
             }
           if (blk.height > forkHeight)
-            zmq.SendBlockAttach (blk, reqtoken);
+            zmq.SendBlockAttach (blk, reqtoken, gameId);
         }
       CHECK (foundForkPoint);
       return true;
@@ -903,7 +906,7 @@ Controller::RunData::PushZmqBlocks (const std::string& from,
     }
 
   for (const auto& blk : queriedAttach)
-    zmq.SendBlockAttach (blk, reqtoken);
+    zmq.SendBlockAttach (blk, reqtoken, gameId);
 
   return true;
 }

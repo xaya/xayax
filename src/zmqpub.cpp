@@ -348,12 +348,13 @@ ZmqPub::SendMessage (const std::string& cmd, const Json::Value& data)
 
 void
 ZmqPub::SendBlock (const std::string& cmdPrefix, const BlockData& blk,
-                   const std::string& reqtoken)
+                   const std::string& reqtoken,
+                   const std::optional<std::string>& gameId)
 {
   std::lock_guard<std::mutex> lock(mut);
 
   /* Prepare the template object for this block that is the same for each game
-     we track.  */
+     we notify.  */
   Json::Value blkJson = InitFromMetadata (blk);
   blkJson["hash"] = blk.hash;
   blkJson["parent"] = blk.parent;
@@ -365,12 +366,15 @@ ZmqPub::SendBlock (const std::string& cmdPrefix, const BlockData& blk,
     blkTemplate["reqtoken"] = reqtoken;
 
   /* Start with an empty array of moves and commands for every game
-     that we track.  */
+     that we notify.  Those are all tracked games, or just the one
+     explicitly asked for.  */
   std::map<std::string, Json::Value> perGameMoves;
   std::map<std::string, Json::Value> perGameAdmin;
   for (const auto& entry : games)
     {
       CHECK (entry.second.IsActive ());
+      if (gameId && entry.first != *gameId)
+        continue;
       perGameMoves.emplace (entry.first, Json::Value (Json::arrayValue));
       perGameAdmin.emplace (entry.first, Json::Value (Json::arrayValue));
     }
@@ -406,13 +410,14 @@ ZmqPub::SendBlock (const std::string& cmdPrefix, const BlockData& blk,
         }
     }
 
-  /* Send out notifications for all tracked games.  */
+  /* Send out notifications for the games selected above.  */
   for (const auto& entry : games)
     {
       CHECK (entry.second.IsActive ());
 
       const auto mitMv = perGameMoves.find (entry.first);
-      CHECK (mitMv != perGameMoves.end ());
+      if (mitMv == perGameMoves.end ())
+        continue;
       CHECK (mitMv->second.isArray ());
 
       const auto mitCmd = perGameAdmin.find (entry.first);
@@ -428,17 +433,19 @@ ZmqPub::SendBlock (const std::string& cmdPrefix, const BlockData& blk,
 }
 
 void
-ZmqPub::SendBlockAttach (const BlockData& blk, const std::string& reqtoken)
+ZmqPub::SendBlockAttach (const BlockData& blk, const std::string& reqtoken,
+                         const std::optional<std::string>& gameId)
 {
   VLOG (1) << "Block attach: " << blk.hash;
-  SendBlock (PREFIX_ATTACH, blk, reqtoken);
+  SendBlock (PREFIX_ATTACH, blk, reqtoken, gameId);
 }
 
 void
-ZmqPub::SendBlockDetach (const BlockData& blk, const std::string& reqtoken)
+ZmqPub::SendBlockDetach (const BlockData& blk, const std::string& reqtoken,
+                         const std::optional<std::string>& gameId)
 {
   VLOG (1) << "Block detach: " << blk.hash;
-  SendBlock (PREFIX_DETACH, blk, reqtoken);
+  SendBlock (PREFIX_DETACH, blk, reqtoken, gameId);
 }
 
 void
