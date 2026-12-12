@@ -1,4 +1,4 @@
-// Copyright (C) 2021-2024 The Xaya developers
+// Copyright (C) 2021-2026 The Xaya developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -107,7 +107,7 @@ EncodeHexInt (const int64_t val)
 
 /**
  * Extracts the base data of a block (without moves) from the
- * eth_getBlockByNumber JSON result.
+ * eth_getHeaderByNumber JSON result.
  */
 BlockData
 ExtractBaseData (const Json::Value& val)
@@ -325,7 +325,9 @@ EthChain::TryBlockRange (EthRpc& rpc, const int64_t startHeight,
     }
 
   /* Query for the base block data using a batch request over the entire range
-     of heights we want.  */
+     of heights we want.  The headers are enough for that, which lets the node
+     skip loading the block bodies and avoids transferring the transaction
+     hashes.  */
   jsonrpc::BatchCall req;
   std::vector<int> ids;
   std::map<int, int64_t> heightForId;
@@ -333,8 +335,7 @@ EthChain::TryBlockRange (EthRpc& rpc, const int64_t startHeight,
     {
       Json::Value params(Json::arrayValue);
       params.append (EncodeHexInt (h));
-      params.append (false);
-      const int id = req.addCall ("eth_getBlockByNumber", params);
+      const int id = req.addCall ("eth_getHeaderByNumber", params);
       ids.push_back (id);
       heightForId.emplace (id, h);
     }
