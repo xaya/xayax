@@ -26,7 +26,7 @@ ARG N=1
 
 # Install Foundry.  It seems pretty hard to get "foundryup" to run inside
 # Docker, so we just download and manually install a specific release.
-ARG FOUNDRY_RELEASE="v1.7.1"
+ARG FOUNDRY_RELEASE="v1.10.1"
 WORKDIR /usr/local/bin
 RUN curl -L "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_RELEASE}/foundry_${FOUNDRY_RELEASE}_linux_amd64.tar.gz" | tar zxv
 
