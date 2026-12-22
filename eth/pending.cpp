@@ -16,6 +16,7 @@
 #include <glog/logging.h>
 
 #include <algorithm>
+#include <sstream>
 
 using ethutils::AbiDecoder;
 using ethutils::AbiEncoder;
@@ -259,10 +260,13 @@ PendingMempool::GetContent (EthRpcClient& rpc)
       {
         Json::Value idVal(entry.first);
         const int err = resp.getErrorCode (idVal);
-        CHECK_EQ (err, 0)
-            << "Error " << err << " retrieving transaction data"
-            << " for " << entry.second << ":\n"
-            << resp.getErrorMessage (idVal);
+        if (err != 0)
+          {
+            std::ostringstream msg;
+            msg << "Error retrieving transaction data for " << entry.second
+                << ": " << resp.getErrorMessage (idVal);
+            throw jsonrpc::JsonRpcException (err, msg.str ());
+          }
 
         const auto txJson = resp.getResult (entry.first);
         if (txJson.isNull ())

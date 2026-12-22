@@ -25,6 +25,20 @@ class RequestHandler (BaseHTTPRequestHandler):
   or returns a fixed error.
   """
 
+  def rpcError (self, request):
+    """
+    Returns the faked error response for a single JSON-RPC request.
+    """
+
+    return {
+      "jsonrpc": "2.0",
+      "id": request["id"],
+      "error": {
+        "code": -32_000,
+        "message": "Faked RPC error",
+      },
+    }
+
   def do_POST (self):
     request = self.rfile.read (int (self.headers["Content-Length"]))
     data = json.loads (request)
@@ -37,16 +51,11 @@ class RequestHandler (BaseHTTPRequestHandler):
       return
 
     if errors == "rpc":
-      result = {
-        "jsonrpc": "2.0",
-        "id": data["id"],
-        "error": {
-          "code": -32_000,
-          "message": "Faked RPC error",
-        },
-      }
+      result = self.rpcError (data)
+    elif errors == "batch" and isinstance (data, list):
+      result = [self.rpcError (d) for d in data]
     else:
-      assert errors is None, "unexpected error request: %s" % errors
+      assert errors in [None, "batch"], "unexpected error request: %s" % errors
       resp = requests.post (self.server.targetUrl, json=data)
       if resp.status_code != 200:
         self.send_error (resp.status_code)
@@ -125,6 +134,15 @@ class Proxy:
 
     self.log.info ("Turning on RPC errors in the proxy server")
     self.setErrors ("rpc")
+
+  def enableBatchErrors (self):
+    """
+    Makes the server return RPC errors for each entry of batch requests,
+    while single requests are still forwarded normally.
+    """
+
+    self.log.info ("Turning on batch errors in the proxy server")
+    self.setErrors ("batch")
 
   def enableHttpErrors (self):
     """

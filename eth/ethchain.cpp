@@ -344,10 +344,16 @@ EthChain::TryBlockRange (EthRpc& rpc, const int64_t startHeight,
     {
       Json::Value idVal(id);
       const int err = resp.getErrorCode (idVal);
-      CHECK_EQ (err, 0)
-          << "Error " << err << " retrieving block at height "
-          << heightForId.at (id) << ":\n"
-          << err << resp.getErrorMessage (idVal);
+      if (err != 0)
+        {
+          /* The node might just have a temporary issue, e.g. because of
+             a rate limit.  Throw as if a single RPC call had failed, so that
+             the request is not repeated right away.  */
+          std::ostringstream msg;
+          msg << "Error retrieving block at height " << heightForId.at (id)
+              << ": " << resp.getErrorMessage (idVal);
+          throw jsonrpc::JsonRpcException (err, msg.str ());
+        }
 
       const auto blockJson = resp.getResult (id);
       if (blockJson.isNull ())
