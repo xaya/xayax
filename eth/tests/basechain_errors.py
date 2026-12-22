@@ -36,6 +36,9 @@ class FastUpdateFixture (ethtest.Fixture):
 
 if __name__ == "__main__":
   with FastUpdateFixture () as f:
+    f.env.register ("p", "domob")
+    f.generate (1)
+
     proxyPort = next (f.portgen)
     proxy = Proxy (("localhost", proxyPort), f.env.evm.rpcurl)
     with proxy.run ():
@@ -43,10 +46,12 @@ if __name__ == "__main__":
       f.env.xnode.stop ()
       f.env.xnode.start (f.env.contracts.registry.address,
                          "http://localhost:%d" % proxyPort,
-                         ws=f.env.evm.wsurl)
+                         ws=f.env.evm.wsurl,
+                         watchForPending=[f.env.contracts.registry.address])
 
       sub = ZmqSubscriber (f.zmqCtx, f.env.getXRpcUrl (), "game")
       sub.subscribe ("game-block-attach")
+      sub.subscribe ("game-pending-move")
       with sub.run ():
         xrpc = jsonrpclib.ServerProxy (f.env.getXRpcUrl ())
 
@@ -64,3 +69,11 @@ if __name__ == "__main__":
 
         proxy.fixup ()
         f.assertZmqBlocks (sub, "attach", after)
+
+        # The transactions in the mempool are requested as a batch, too.
+        txid = f.sendMove ("p/domob", {"g": {"game": "foo"}})
+        sub.receive ()
+        proxy.enableBatchErrors ()
+        f.assertRaises (xrpc.getrawmempool)
+        proxy.fixup ()
+        f.assertEqual (xrpc.getrawmempool (), [txid])
