@@ -1,5 +1,6 @@
 set(REGTESTS
   attach_detach.py
+  basechain_errors.py
   blockcache.py
   block_data.py
   moves_data.py
